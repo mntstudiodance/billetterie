@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import SeatPlan from '../components/SeatPlan';
 import { formatSeatLabel } from '../utils/seatMap';
@@ -10,6 +10,8 @@ export default function AdminSeats() {
   const [config, setConfig] = useState(null);
   const [seatsById, setSeatsById] = useState(new Map());
   const [message, setMessage] = useState('');
+  const [publishedAt, setPublishedAt] = useState(null);
+  const [publishing, setPublishing] = useState(false);
 
   useEffect(() => {
     setMessage('');
@@ -27,6 +29,32 @@ export default function AdminSeats() {
     });
     return () => unsub();
   }, [eventId]);
+
+  // Date de la dernière publication du plan public pour cette date
+  useEffect(() => {
+    setPublishedAt(null);
+    getDoc(doc(db, 'publicPlan', eventId)).then((snap) => {
+      setPublishedAt(snap.exists() ? snap.data().updatedAt?.toDate?.() || null : null);
+    });
+  }, [eventId]);
+
+  // Publie l'état actuel (places vendues + bloquées) pour la page publique /<date>/plan.
+  // Utilise les données déjà chargées ici : aucune lecture supplémentaire.
+  async function handlePublish() {
+    setPublishing(true);
+    setMessage('');
+    try {
+      const unavailable = [...seatsById.entries()]
+        .filter(([, s]) => s.status === 'sold' || s.status === 'blocked')
+        .map(([id]) => id);
+      await setDoc(doc(db, 'publicPlan', eventId), { unavailable, updatedAt: serverTimestamp() });
+      setPublishedAt(new Date());
+    } catch (err) {
+      console.error(err);
+      setMessage(`Publication impossible : ${err.message}`);
+    }
+    setPublishing(false);
+  }
 
   async function handleToggle(seatId, sectionId, status) {
     setMessage('');
@@ -82,6 +110,18 @@ export default function AdminSeats() {
           Les places déjà <strong style={{ color: 'var(--cream)' }}>vendues</strong> ne sont pas modifiables
           ici, direction l'onglet Transactions.
         </p>
+      </div>
+
+      <div className="card" style={{ maxWidth: 'none', marginBottom: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="btn btn-primary btn-small" onClick={handlePublish} disabled={publishing || seatsById.size === 0}>
+          {publishing ? 'Publication…' : 'Publier le plan pour le public'}
+        </button>
+        <span style={{ color: 'var(--cream-dim)', fontSize: '0.88rem' }}>
+          Page publique : <strong style={{ color: 'var(--cream)' }}>/{eventId}/plan</strong> —{' '}
+          {publishedAt
+            ? `dernière publication le ${publishedAt.toLocaleDateString('fr-FR')} à ${publishedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+            : 'pas encore publié'}
+        </span>
       </div>
 
       {message && <div className="error-box" style={{ maxWidth: 'none' }}>{message}</div>}
