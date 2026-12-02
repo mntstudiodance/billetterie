@@ -8,23 +8,30 @@ import { makeSeatId, rowSeatNumbers } from './seatMap';
 export const SP = 30; // pas entre deux sièges
 export const RG = 38; // pas entre deux rangées
 export const SEAT_R = 11;
-const GUTTER = 36; // marge pour les lettres de rangée
+const GUTTER = 28; // marge pour les lettres de rangée
 const HEAD = 44; // hauteur du titre de bloc
-const COL_GAP = 64;
-const ROW_GAP = 76;
+const COL_GAP = 8;
+const ROW_GAP = 56;
 const MARGIN = 70;
 const TOP = 230; // début des blocs sous la scène
 const CURVE = 4e-5; // légère courbure des rangées
 
-// Alignement des rangées dans un bloc quand elles n'ont pas toutes le même nombre
-// de places : les blocs « gauche » sont calés à droite (côté allée centrale), les
-// blocs « droit » calés à gauche, les autres centrés. Peut être forcé par
-// section.align = 'left' | 'right' | 'center' dans la configuration.
-function alignOf(section) {
+// Alignement d'un bloc quand ses rangées n'ont pas toutes le même nombre de places :
+// les blocs de gauche sont calés à droite (côté bloc central), ceux de droite à
+// gauche, le bloc central est centré. Ordre de priorité :
+//   1. section.align = 'left' | 'right' | 'center' dans la configuration ;
+//   2. le nom contient « gauche » / « droit(e) » ;
+//   3. sinon la position : première colonne -> à droite, dernière colonne -> à gauche
+//      (dès qu'il y a au moins 3 colonnes), les autres centrés.
+function alignOf(section, col, maxCol) {
   if (['left', 'right', 'center'].includes(section.align)) return section.align;
   const n = (section.name || '').toLowerCase();
   if (/\bgauche\b/.test(n)) return 'right';
   if (/\bdroit(e)?\b/.test(n)) return 'left';
+  if (maxCol >= 3) {
+    if (col === 0) return 'right';
+    if (col === maxCol - 1) return 'left';
+  }
   return 'center';
 }
 
@@ -69,12 +76,16 @@ export function layoutVenue(eventId, config) {
   const rowLabels = [];
   for (const i of info) {
     const { section } = i;
-    const sx = colX[i.col] + (colW[i.col] - i.w) / 2;
+    const align = alignOf(section, i.col, maxCol);
+    // le bloc est collé du côté du bloc central (et non centré dans sa colonne)
+    const sx =
+      align === 'right' ? colX[i.col] + colW[i.col] - i.w
+      : align === 'left' ? colX[i.col]
+      : colX[i.col] + (colW[i.col] - i.w) / 2;
     const sy = rowY[i.row];
     blocks.push({ id: section.id, name: section.name, color: section.color || '#c9a24b', x: sx, y: sy, w: i.w, h: i.h });
     i.rows.forEach((r, ri) => {
       const n = r.numbers.length;
-      const align = alignOf(section);
       const x0 =
         align === 'right' ? sx + i.w - GUTTER - n * SP
         : align === 'left' ? sx + GUTTER
