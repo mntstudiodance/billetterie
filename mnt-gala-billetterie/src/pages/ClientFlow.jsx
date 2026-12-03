@@ -16,10 +16,10 @@ import SeatPlan from '../components/SeatPlan';
 import Legend from '../components/Legend';
 import { generateTicketsPdf } from '../utils/ticketPdf';
 import { emailTickets, isEmailDeliveryConfigured } from '../utils/emailTickets';
-import { bookingDocId, eventLabel } from '../utils/events';
+import { bookingDocId, cleanTransactionId, eventLabel, bookingLines, normCat } from '../utils/events';
 
 const ERROR_MESSAGES = {
-  BOOKING_NOT_FOUND: 'Ce numéro de transaction est introuvable pour cette date.',
+  BOOKING_NOT_FOUND: "Numéro ou e-mail incorrect pour cette date. Vérifiez le numéro, l'adresse e-mail utilisée pour l'achat et la date choisie. Si vous venez d'acheter, patientez 2 minutes puis réessayez.",
   ALREADY_COMPLETED: 'Ces billets ont déjà été émis. Rafraîchissez la page pour les retélécharger.',
   COUNT_MISMATCH: 'Le nombre de places sélectionnées ne correspond pas à votre réservation.',
   SEAT_MISSING: "Une des places sélectionnées n'existe plus, merci de recommencer.",
@@ -39,6 +39,8 @@ export default function ClientFlow({ eventId }) {
   const [seatsById, setSeatsById] = useState(new Map());
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [ticketSeats, setTicketSeats] = useState([]);
+  const [email, setEmail] = useState('');
+  const [buyerNames, setBuyerNames] = useState([]); // noms indiqués dans l'e-mail Assoconnect
   const [holders, setHolders] = useState({}); // seatId -> nom et prénom du titulaire du billet
   const [emailAddress, setEmailAddress] = useState('');
   const [emailStatus, setEmailStatus] = useState('idle'); // idle | sending | sent | error
@@ -63,18 +65,45 @@ export default function ClientFlow({ eventId }) {
     return () => unsub();
   }, [step, eventId]);
 
+  const lines = useMemo(() => bookingLines(booking), [booking]);
+  const totalSeats = lines.reduce((n, l) => n + Number(l.count || 0), 0);
+  const allowedNames = useMemo(() => lines.map((l) => l.category), [lines]);
   const allowedSection = useMemo(
-    () => config?.sections?.find((s) => s.name === booking?.category),
-    [config, booking]
+    () => config?.sections?.find((s) => normCat(s.name) === normCat(lines[0]?.category)),
+    [config, lines]
   );
+  // nombre de places choisies par catégorie (clés normalisées)
+  function countsOf(ids, seatMap) {
+    const c = {};
+    for (const id of ids) {
+      const k = normCat(seatMap.get(id)?.sectionName);
+      c[k] = (c[k] || 0) + 1;
+    }
+    return c;
+  }
+  const chosenCounts = countsOf(selectedIds, seatsById);
+  const linesOk = lines.every((l) => (chosenCounts[normCat(l.category)] || 0) === Number(l.count));
 
   async function handleEntrySubmit(e) {
     e.preventDefault();
     setError('');
-    const idText = inputId.trim();
+    const idText = cleanTransactionId(inputId);
     if (!idText) return;
     setLoading(true);
     try {
+      // Vérification numéro + e-mail côté serveur
+      const vr = await fetch('/.netlify/functions/verify-booking', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventId, transactionNumber: idText, email }),
+      });
+      const v = await vr.json();
+      if (!v.ok) {
+        setError(ERROR_MESSAGES.BOOKING_NOT_FOUND);
+        setLoading(false);
+        return;
+      }
+      setBuyerNames(v.names || []);
       const docId = bookingDocId(eventId, idText);
       const snap = await getDoc(doc(db, 'bookings', docId));
       if (!snap.exists()) {
@@ -113,7 +142,15 @@ export default function ClientFlow({ eventId }) {
         next.delete(seatId);
         return next;
       }
-      if (next.size >= (booking?.seatCount || 0)) return prev;
+      if (next.size >= totalSeats) return prev;
+      const cat = normCat(seatsById.get(seatId)?.sectionName);
+      const line = lines.find((l) => normCat(l.category) === cat);
+      if (!line) return prev;
+      const used = countsOf(next, seatsById)[cat] || 0;
+      if (used >= Number(line.count)) {
+        setError(`Vous avez déjà choisi toutes vos places « ${line.category} » (${line.count}).`);
+        return prev;
+      }
       next.add(seatId);
       return next;
     });
@@ -130,7 +167,10 @@ export default function ClientFlow({ eventId }) {
         if (!bookingSnap.exists()) throw new Error('BOOKING_NOT_FOUND');
         const currentBooking = bookingSnap.data();
         if (currentBooking.status === 'completed') throw new Error('ALREADY_COMPLETED');
-        if (selectedIds.size !== currentBooking.seatCount) throw new Error('COUNT_MISMATCH');
+        const curLines = bookingLines(currentBooking);
+        const curTotal = curLines.reduce((n, l) => n + Number(l.count || 0), 0);
+        if (selectedIds.size !== curTotal) throw new Error('COUNT_MISMATCH');
+        const perCat = {};
 
         const ids = [...selectedIds];
         const seatRefs = ids.map((id) => doc(db, 'seats', id));
@@ -141,8 +181,13 @@ export default function ClientFlow({ eventId }) {
           if (!snap.exists()) throw fail('SEAT_MISSING', `place ${snap.id}`);
           const data = snap.data();
           if (data.status !== 'available') throw fail('SEAT_TAKEN', `place ${snap.id}, statut « ${data.status} »`);
-          if (data.sectionName !== currentBooking.category)
-            throw fail('WRONG_CATEGORY', `place ${snap.id} : bloc « ${data.sectionName} » ≠ catégorie « ${currentBooking.category} »`);
+          const k = normCat(data.sectionName);
+          const line = curLines.find((l) => normCat(l.category) === k);
+          if (!line)
+            throw fail('WRONG_CATEGORY', `place ${snap.id} : bloc « ${data.sectionName} » non inclus dans votre achat`);
+          perCat[k] = (perCat[k] || 0) + 1;
+          if (perCat[k] > Number(line.count))
+            throw fail('COUNT_MISMATCH', `trop de places « ${line.category} »`);
         });
 
         seatRefs.forEach((ref) => {
@@ -167,6 +212,16 @@ export default function ClientFlow({ eventId }) {
   }
 
   // Billets avec le nom de leur titulaire (saisi par le client avant génération)
+  // Noms encore disponibles pour un billet : chaque nom de l'e-mail ne sert qu'autant de fois qu'il y figure
+  function nameOptionsFor(seatId) {
+    const used = {};
+    for (const [sid, n] of Object.entries(holders)) if (sid !== seatId && n) used[n] = (used[n] || 0) + 1;
+    const seen = {};
+    return buyerNames.filter((n) => {
+      seen[n] = (seen[n] || 0) + 1;
+      return seen[n] > (used[n] || 0);
+    });
+  }
   const namedSeats = ticketSeats.map((s) => ({ ...s, holder: (holders[s.seatId] || '').trim() }));
   const allNamed = ticketSeats.length > 0 && namedSeats.every((s) => s.holder.length >= 2);
 
@@ -245,12 +300,28 @@ export default function ClientFlow({ eventId }) {
         <form className="card" onSubmit={handleEntrySubmit}>
           <div className="field">
             <label htmlFor="tx">Numéro de transaction</label>
+            <div className="tx-input">
+              <span className="tx-prefix" aria-hidden="true">#</span>
+              <input
+                id="tx"
+                inputMode="numeric"
+                value={inputId}
+                onChange={(e) => setInputId(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="ex : 28048734"
+                autoFocus
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="em">E-mail utilisé pour l'achat</label>
             <input
-              id="tx"
-              value={inputId}
-              onChange={(e) => setInputId(e.target.value)}
-              placeholder="Reçu par email après votre achat"
-              autoFocus
+              id="em"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="adresse@exemple.fr"
             />
           </div>
           <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: '100%' }}>
@@ -264,9 +335,14 @@ export default function ClientFlow({ eventId }) {
         <div style={{ width: '100%', maxWidth: 900 }}>
           <div className="card" style={{ maxWidth: 'none', marginBottom: '1.5rem' }}>
             <p style={{ margin: 0 }}>
-              Catégorie <strong style={{ color: 'var(--gold-soft)' }}>{booking.category}</strong> —
-              sélectionnez <strong>{booking.seatCount}</strong> place
-              {booking.seatCount > 1 ? 's' : ''} ({selectedIds.size}/{booking.seatCount} choisies)
+              Sélectionnez vos places :{' '}
+              {lines.map((l, i) => (
+                <span key={l.category}>
+                  {i > 0 && ' + '}
+                  <strong style={{ color: 'var(--gold-soft)' }}>{l.count} × {l.category}</strong>{' '}
+                  ({chosenCounts[normCat(l.category)] || 0}/{l.count})
+                </span>
+              ))}
             </p>
           </div>
 
@@ -275,9 +351,9 @@ export default function ClientFlow({ eventId }) {
             config={config}
             seatsById={seatsById}
             selectable
-            allowedCategoryName={booking.category}
+            allowedCategoryName={allowedNames}
             selectedIds={selectedIds}
-            maxSelectable={booking.seatCount}
+            maxSelectable={totalSeats}
             onToggleSeat={toggleSeat}
           />
           <Legend sectionColor={allowedSection?.color} />
@@ -285,7 +361,7 @@ export default function ClientFlow({ eventId }) {
           <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
             <button
               className="btn btn-primary"
-              disabled={selectedIds.size !== booking.seatCount || loading}
+              disabled={!linesOk || loading}
               onClick={handleConfirm}
             >
               {loading ? 'Confirmation…' : 'Valider mes places et émettre mes billets'}
@@ -311,16 +387,30 @@ export default function ClientFlow({ eventId }) {
                 <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--gold-soft)', marginBottom: '0.25rem' }}>
                   {s.sectionName} — Rang {s.row}, Siège {s.number}
                 </label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  required
-                  placeholder="Nom et prénom"
-                  value={holders[s.seatId] || ''}
-                  disabled={!!s.holder}
-                  onChange={(e) => setHolders((h) => ({ ...h, [s.seatId]: e.target.value }))}
-                  style={{ width: '100%', boxSizing: 'border-box' }}
-                />
+                {buyerNames.length > 0 && !s.holder ? (
+                  <select
+                    required
+                    value={holders[s.seatId] || ''}
+                    onChange={(e) => setHolders((h) => ({ ...h, [s.seatId]: e.target.value }))}
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  >
+                    <option value="">Choisir le nom…</option>
+                    {nameOptionsFor(s.seatId).map((n, i) => (
+                      <option key={`${n}-${i}`} value={n}>{n}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    required
+                    placeholder="Nom et prénom"
+                    value={holders[s.seatId] || ''}
+                    disabled={!!s.holder}
+                    onChange={(e) => setHolders((h) => ({ ...h, [s.seatId]: e.target.value }))}
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
+                )}
               </div>
             ))}
           </div>

@@ -23,6 +23,8 @@ export default function AdminBookings() {
   const [txId, setTxId] = useState('');
   const [category, setCategory] = useState('');
   const [seatCount, setSeatCount] = useState(1);
+  const [email, setEmail] = useState('');
+  const [namesText, setNamesText] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState('');
@@ -85,7 +87,15 @@ export default function AdminBookings() {
         seatIds: [],
         createdAt: serverTimestamp(),
       });
+      if (email.trim() || namesText.trim()) {
+        await setDoc(doc(db, 'bookingPrivate', docId), {
+          email: email.trim().toLowerCase(),
+          names: namesText.split('\n').map((x) => x.trim()).filter(Boolean),
+        });
+      }
       setTxId('');
+      setEmail('');
+      setNamesText('');
       setSeatCount(1);
       setMessage(`Transaction ${rawId} enregistrée.`);
     } catch (err) {
@@ -229,6 +239,16 @@ export default function AdminBookings() {
             Ajouter
           </button>
         </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', marginTop: '0.8rem' }}>
+          <div className="field" style={{ margin: 0 }}>
+            <label>E-mail de réservation (facultatif)</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="sans e-mail, seul le numéro est demandé" />
+          </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label>Noms des billets, un par ligne (facultatif)</label>
+            <textarea rows={2} value={namesText} onChange={(e) => setNamesText(e.target.value)} />
+          </div>
+        </div>
         {!config?.sections?.length && (
           <p style={{ color: 'var(--cream-dim)', fontSize: '0.85rem' }}>
             Configure d'abord au moins une catégorie pour cette date dans l'onglet « Plan de salle ».
@@ -257,7 +277,7 @@ export default function AdminBookings() {
             {visible.map((b) => (
               <tr key={b.id}>
                 <td>{b.transactionNumber || b.id}</td>
-                <td>{b.category}</td>
+                <td>{Array.isArray(b.lines) && b.lines.length ? b.lines.map((l) => `${l.count}× ${l.category}`).join(' + ') : b.category}</td>
                 <td>{b.seatCount}</td>
                 <td>
                   <span className={`tag ${b.status === 'completed' ? 'tag-completed' : 'tag-pending'}`}>

@@ -204,3 +204,21 @@ la **référence affichée sous le QR code** de chaque billet.
 `src/components/SeatPlan.jsx` dessine maintenant le plan en Canvas (zoom au pincement/molette, déplacement, minimap, fiche du siège en bas d'écran). Il lit toujours la configuration de l'admin (blocs, position gridColumn/gridRow, rangées, numérotation manuelle) — rien à ressaisir. Les dimensions (espacement, courbure) se règlent en tête de `src/utils/venueLayout.js`.
 
 Nouvelle dépendance : `framer-motion` (→ `npm install`).
+
+## Import automatique des transactions Assoconnect
+
+Chaque e-mail « Nouvelle inscription sur GALA MNT 2027 - SAMEDI/DIMANCHE… » crée tout seul la transaction (plusieurs places et catégories mélangées acceptées : ex. 1 ORCHESTRE + 1 BALCON, ou 3 ORCHESTRE).
+
+1. **Firebase** → Paramètres du projet → Comptes de service → *Générer une nouvelle clé privée* (fichier JSON).
+2. **Netlify** → Site configuration → Environment variables, ajouter :
+   - `FIREBASE_SERVICE_ACCOUNT` = tout le contenu du fichier JSON
+   - `IMPORT_SECRET` = un mot de passe long de ton choix
+   puis redéployer.
+3. **Gmail billetterie.mnt@gmail.com** → script.google.com → nouveau projet → coller `apps-script/Code.gs`, renseigner `URL` (ton site Netlify) et `SECRET` (= `IMPORT_SECRET`).
+4. Exécuter `traiter` une fois (autoriser), puis Déclencheurs → ajouter `traiter`, minuteur, toutes les minutes.
+5. Libellés Gmail : `gala-traite` = importé ; `gala-a-verifier` = illisible ou catégorie inconnue (tu reçois un e-mail, saisis alors à la main).
+
+La catégorie est le texte avant « + » dans « Prestation(s) » (ORCHESTRE, BALCON…), comparée sans tenir compte de la casse au nom des blocs du plan. Test : `node test/parse.test.mjs`.
+
+### Sécurité : numéro de transaction + e-mail
+Le client doit saisir son numéro **et** l'e-mail utilisé pour l'achat (Assoconnect : « Adresse email liée »). La vérification se fait côté serveur (`netlify/functions/verify-booking.mjs`) ; l'e-mail et les noms des billets sont stockés dans la collection `bookingPrivate`, fermée au navigateur. **Republie `firestore.rules`** dans la console Firebase après cette mise à jour. Les transactions ajoutées à la main sans e-mail restent accessibles avec le seul numéro. Au moment de nommer les billets, le client choisit dans une liste les noms de l'e-mail.

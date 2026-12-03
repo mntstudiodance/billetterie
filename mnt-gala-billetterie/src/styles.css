@@ -263,3 +263,13 @@ th {
 }
 .public-legend .dot-free { background: #d4af37; box-shadow: 0 0 8px #d4af37; }
 .public-legend .dot-taken { background: #2a2e3a; }
+
+/* Numéro de transaction : le « # » est pré-affiché devant la saisie */
+.tx-input { display: flex; align-items: stretch; }
+.tx-input .tx-prefix {
+  display: flex; align-items: center; padding: 0 0.85rem;
+  background: rgba(212,175,55,0.15); color: var(--gold-soft, #e8d48b);
+  border: 1px solid rgba(212,175,55,0.4); border-right: 0;
+  border-radius: 8px 0 0 8px; font-weight: 700; font-size: 1.1rem;
+}
+.tx-input input { border-radius: 0 8px 8px 0; flex: 1; min-width: 0; }

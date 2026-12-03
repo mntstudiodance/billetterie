@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import './SeatPlan.css';
 import SeatCanvas from './SeatCanvas';
 import { layoutVenue } from '../utils/venueLayout';
+import { normCat } from '../utils/events';
 
 // Plan de salle Canvas (zoom / déplacement / minimap). Mêmes props que l'ancienne
 // version DOM, donc ClientFlow et AdminSeats fonctionnent sans changement.
@@ -12,7 +13,7 @@ import { layoutVenue } from '../utils/venueLayout';
 // - seatsById: Map<seatId, { status, sectionId, transactionId, blockedNote }>
 // - selectable: si false, aucune interaction (aperçu)
 // - adminMode: tous les sièges cliquables (bloquer / débloquer) ; le clic appelle directement onToggleSeat
-// - allowedCategoryName: seuls les blocs de ce NOM sont sélectionnables, les autres sont estompés
+// - allowedCategoryName: nom (ou tableau de noms) des blocs sélectionnables, les autres sont estompés
 // - selectedIds: Set<seatId>
 // - maxSelectable: nombre max de places (sinon le bouton « Choisir » est désactivé une fois atteint)
 // - onToggleSeat: (seatId, sectionId, status) => void
@@ -29,6 +30,8 @@ export default function SeatPlan({
 }) {
   const canvasRef = useRef(null);
   const [tapped, setTapped] = useState(null);
+  const allowedKey = [].concat(allowedCategoryName || []).map(normCat).join('|');
+  const allowedList = useMemo(() => (allowedKey ? allowedKey.split('|') : null), [allowedKey]);
 
   const layout = useMemo(() => (config?.sections?.length ? layoutVenue(eventId, config) : null), [eventId, config]);
 
@@ -38,15 +41,15 @@ export default function SeatPlan({
     return layout.seats.map((s) => {
       const info = seatsById?.get(s.id);
       const status = info?.status || 'available';
-      const allowed = !allowedCategoryName || s.sectionName === allowedCategoryName;
+      const allowed = !allowedList || allowedList.includes(normCat(s.sectionName));
       let v = 'available';
       if (status === 'sold') v = 'sold';
       else if (status === 'blocked') v = adminMode ? 'blocked' : 'sold';
-      else if (!adminMode && allowedCategoryName && !allowed) v = 'dimmed';
+      else if (!adminMode && allowedList && !allowed) v = 'dimmed';
       const tap = adminMode ? true : selectable && v === 'available';
       return { ...s, status, v, tap, note: info?.blockedNote };
     });
-  }, [layout, seatsById, adminMode, selectable, allowedCategoryName]);
+  }, [layout, seatsById, adminMode, selectable, allowedList]);
 
   const onTap = useCallback((seat) => {
     if (!seat.tap) return;

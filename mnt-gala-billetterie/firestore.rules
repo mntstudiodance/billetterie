@@ -10,6 +10,13 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
+    // --- Plan public : état publié à la main par l'admin (places indisponibles),
+    // lu par tout le monde sur /<date>/plan (1 seul document par date).
+    match /publicPlan/{eventId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
     // --- Réservations (une par numéro de transaction Assoconnect)
     match /bookings/{bookingId} {
       // Lecture d'un document précis autorisée à tous : le client doit
@@ -30,6 +37,12 @@ service cloud.firestore {
         request.resource.data.seatCount == resource.data.seatCount &&
         request.resource.data.seatIds.size() == resource.data.seatCount
       );
+    }
+
+    // --- Données privées d'une réservation (e-mail, noms) : réservées à l'admin.
+    // La fonction Netlify verify-booking les lit avec le compte de service.
+    match /bookingPrivate/{id} {
+      allow read, write: if request.auth != null;
     }
 
     // --- Sièges
@@ -57,6 +70,15 @@ service cloud.firestore {
         request.resource.data.checkedIn == true &&
         request.resource.data.sectionId == resource.data.sectionId &&
         request.resource.data.transactionId == resource.data.transactionId
+      ) || (
+        // 3) nom du titulaire du billet : le client peut l'enregistrer UNE fois
+        //    (champ "holder" absent -> présent), sans rien modifier d'autre.
+        resource.data.status == 'sold' &&
+        !('holder' in resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['holder']) &&
+        request.resource.data.holder is string &&
+        request.resource.data.holder.size() >= 2 &&
+        request.resource.data.holder.size() <= 80
       );
     }
   }
