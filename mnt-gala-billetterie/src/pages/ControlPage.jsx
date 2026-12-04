@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { eventLabel } from '../utils/events';
+import { EVENTS, eventLabel } from '../utils/events';
 import { formatSeatLabel } from '../utils/seatMap';
 import { unlockAudio, isAudioReady, playSuccess, playError } from '../utils/scanSound';
 
@@ -23,6 +23,18 @@ function normalizeSeatId(input) {
   return cleaned;
 }
 
+// Jour de contrôle mémorisé sur l'appareil, mais valable uniquement pour la date du jour :
+// le lendemain, le contrôleur doit choisir à nouveau.
+const DAY_KEY = 'mnt-controle-jour';
+const todayStr = () => new Date().toLocaleDateString('fr-CA'); // AAAA-MM-JJ, heure locale
+function loadDay() {
+  try {
+    const v = JSON.parse(localStorage.getItem(DAY_KEY) || 'null');
+    if (v && v.date === todayStr() && EVENTS.some((e) => e.id === v.day)) return v.day;
+  } catch (e) { /* stockage indisponible */ }
+  return null;
+}
+
 export default function ControlPage() {
   const videoRef = useRef(null);
   const canvasRef = useRef(document.createElement('canvas'));
@@ -34,6 +46,14 @@ export default function ControlPage() {
   const [manualInput, setManualInput] = useState('');
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null); // { ok: bool, title, detail, seat }
+  const [controlDay, setControlDay] = useState(loadDay); // 'samedi' | 'dimanche' | null
+  const dayRef = useRef(controlDay); // lu par la boucle de scan (évite une valeur périmée)
+  function chooseDay(day) {
+    dayRef.current = day;
+    setControlDay(day);
+    setResult(null);
+    try { localStorage.setItem(DAY_KEY, JSON.stringify({ day, date: todayStr() })); } catch (e) { /* ignoré */ }
+  }
   const [soundOn, setSoundOn] = useState(true);
   const [audioReady, setAudioReady] = useState(false);
 
@@ -139,6 +159,22 @@ export default function ControlPage() {
 
       const seat = snap.data();
 
+      if (!dayRef.current) {
+        setResult({ ok: false, title: 'Choisissez le jour du contrôle', detail: 'Sélectionnez Samedi ou Dimanche en haut de la page, puis rescannez.' });
+        setChecking(false);
+        return;
+      }
+      if (seat.eventId !== dayRef.current) {
+        setResult({
+          ok: false,
+          title: `Billet pour le ${eventLabel(seat.eventId)}`,
+          detail: `Ce contrôle est réglé sur le ${eventLabel(dayRef.current)}. Le billet n'a pas été marqué comme scanné.`,
+          seat,
+        });
+        setChecking(false);
+        return;
+      }
+
       if (seat.status !== 'sold') {
         setResult({
           ok: false,
@@ -176,6 +212,25 @@ export default function ControlPage() {
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         <div className="eyebrow">Contrôle des billets</div>
         <h1 style={{ fontSize: '1.6rem' }}>Gala MNT Studio Dance</h1>
+      </div>
+
+      <div className="card" style={{ maxWidth: 420, marginBottom: '1rem' }}>
+        <div style={{ fontSize: '0.85rem', color: 'var(--cream-dim)', marginBottom: '0.5rem' }}>
+          {controlDay ? 'Jour contrôlé aujourd’hui :' : 'Choisissez le jour que vous contrôlez :'}
+        </div>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          {EVENTS.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              className={controlDay === e.id ? 'btn btn-primary' : 'btn'}
+              style={{ flex: 1 }}
+              onClick={() => chooseDay(e.id)}
+            >
+              {e.shortLabel}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="card" style={{ maxWidth: 420 }}>
