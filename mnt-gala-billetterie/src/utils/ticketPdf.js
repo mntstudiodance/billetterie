@@ -51,6 +51,20 @@ function fitText(doc, text, x, y, maxW, size, minSize = 7) {
   doc.text(text, x, y);
 }
 
+// Sépare « Prénom NOM » (ou « NOM Prénom ») : les mots tout en majuscules forment le NOM,
+// les autres le prénom. Sans majuscules distinctes : 1er mot = prénom, reste = nom.
+export function splitHolder(full) {
+  const words = String(full || '').trim().split(/\s+/).filter(Boolean);
+  const isCaps = (w) => w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase();
+  let last = words.filter(isCaps);
+  let first = words.filter((w) => !isCaps(w));
+  if (!last.length || !first.length) {
+    first = words.slice(0, 1);
+    last = words.slice(1);
+  }
+  return [first.join(' '), last.join(' ').toUpperCase()];
+}
+
 // event: { eventName, eventDates, venueName }
 // seats: [{ seatId, sectionName, row, number, holder }]  (holder = nom et prénom du titulaire)
 // transactionId: numéro de transaction saisi par le client
@@ -111,10 +125,10 @@ async function buildTicketsDoc({ event, seats, transactionId }) {
 
     // Détails : date, lieu, (portes, dress code si renseignés)
     const details = [
-      seat.holder ? ['Titulaire', seat.holder.toUpperCase(), 1.4] : null,
+      seat.holder ? ['Titulaire', splitHolder(seat.holder), 1.3] : null,
       ['Date', event.eventDates || '', 1],
-      ['Lieu', event.venueName || 'Théâtre de Sénart, Lieusaint', 1.3],
-      event.showTime ? ['Spectacle', event.showTime, 0.6] : null,
+      ['Lieu', event.venueName || 'Théâtre de Sénart, Lieusaint', 1.2],
+      event.showTime ? ['Heure', event.showTime, 0.6] : null,
       event.doorsOpen ? ['Portes', `Ouverture à ${event.doorsOpen}`, 0.9] : null,
       DRESS_CODE ? ['Dress code', DRESS_CODE, 0.9] : null,
     ].filter(Boolean);
@@ -127,7 +141,15 @@ async function buildTicketsDoc({ event, seats, transactionId }) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(...WHITE);
-      doc.text(doc.splitTextToSize(String(v), colW - 3).slice(0, 2), cx, 35.5);
+      if (Array.isArray(v)) {
+        // Titulaire : prénom sur la 1re ligne, NOM sur la 2e (réduits si trop longs)
+        v.forEach((line, k) => {
+          doc.setFont('helvetica', 'bold');
+          fitText(doc, line, cx, 35.5 + k * 4.2, colW - 3, 8.5, 5.5);
+        });
+      } else {
+        doc.text(doc.splitTextToSize(String(v), colW - 3).slice(0, 2), cx, 35.5);
+      }
       cx += colW;
     });
 
@@ -209,6 +231,9 @@ async function buildTicketsDoc({ event, seats, transactionId }) {
     doc.setFontSize(6);
     doc.setTextColor(...MUTED);
     doc.text(`${seat.sectionName} · ${seat.row}${seat.number}`, stubCx, qy + qs + 13, { align: 'center', maxWidth: W - CUT_X - 8 });
+    doc.setFont('helvetica', 'italic');
+    doc.text('non échangeable et non remboursable', stubCx, H - 11, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
     doc.text('Billet nominatif – une seule entrée', stubCx, H - 7, { align: 'center' });
   }
 
