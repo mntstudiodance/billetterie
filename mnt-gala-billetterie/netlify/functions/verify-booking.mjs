@@ -9,7 +9,7 @@ function db() {
   return admin.firestore();
 }
 const json = (status, body) => ({ statusCode: status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-const normEmail = (s) => String(s || '').trim().toLowerCase();
+const normEmail = (s) => String(s || '').replace(/\\/g, '').trim().toLowerCase();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FAIL = { ok: false, error: 'NOT_FOUND' };
 

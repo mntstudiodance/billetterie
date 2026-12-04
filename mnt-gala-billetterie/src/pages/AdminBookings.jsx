@@ -138,6 +138,8 @@ export default function AdminBookings() {
           eventName: config?.eventName,
           eventDates: eventLabel(booking.eventId || eventId),
           venueName: config?.venueName,
+        showTime: config?.showTime,
+        doorsOpen: config?.doorsOpen,
         },
         seats,
         transactionId: booking.transactionNumber || booking.id,

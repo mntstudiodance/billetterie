@@ -11,7 +11,6 @@ import { THEATRE_LOGO_URL, THEATRE_LOGO_RATIO, GPS_LOGO_URL, GPS_LOGO_RATIO } fr
 // ---------------------------------------------------------------------------
 
 // Infos facultatives imprimées sur le billet : laissez vide pour ne pas les afficher.
-const DOORS_OPEN = ''; // ex. '19h00'
 const DRESS_CODE = ''; // ex. 'Tenue de soirée'
 
 const INK = [11, 15, 23]; // #0b0f17
@@ -115,7 +114,8 @@ async function buildTicketsDoc({ event, seats, transactionId }) {
       seat.holder ? ['Titulaire', seat.holder.toUpperCase(), 1.4] : null,
       ['Date', event.eventDates || '', 1],
       ['Lieu', event.venueName || 'Théâtre de Sénart, Lieusaint', 1.3],
-      DOORS_OPEN ? ['Portes', DOORS_OPEN, 0.7] : null,
+      event.showTime ? ['Spectacle', event.showTime, 0.6] : null,
+      event.doorsOpen ? ['Portes', `Ouverture à ${event.doorsOpen}`, 0.9] : null,
       DRESS_CODE ? ['Dress code', DRESS_CODE, 0.9] : null,
     ].filter(Boolean);
     const totalW = CUT_X - 9 - x0;

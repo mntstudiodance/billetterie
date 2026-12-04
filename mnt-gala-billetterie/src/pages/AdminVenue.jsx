@@ -281,6 +281,16 @@ export default function AdminVenue() {
           <label>Lieu</label>
           <input value={config.venueName} onChange={(e) => updateField('venueName', e.target.value)} />
         </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
+          <div className="field">
+            <label>Heure du spectacle (imprimée sur le billet)</label>
+            <input value={config.showTime || ''} onChange={(e) => updateField('showTime', e.target.value)} placeholder="ex : 20h30" />
+          </div>
+          <div className="field">
+            <label>Ouverture des portes (imprimée sur le billet)</label>
+            <input value={config.doorsOpen || ''} onChange={(e) => updateField('doorsOpen', e.target.value)} placeholder="ex : 19h45" />
+          </div>
+        </div>
       </div>
 
       <div className="card" style={{ maxWidth: 'none', marginBottom: '1.5rem' }}>

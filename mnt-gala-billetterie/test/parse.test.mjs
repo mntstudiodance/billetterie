@@ -10,5 +10,6 @@ for (const [f, exp] of Object.entries({
   console.log(r);
   eq(r.ok, true, f + ' ok'); eq(r.transactionNumber, exp.tx, f + ' tx'); eq(r.lines, exp.lines, f + ' lines'); eq(r.seatCount, exp.n, f + ' n'); eq(r.eventId, 'samedi', f + ' date'); eq(r.email, 'maxime_dominique@msn.com', f + ' email');
 }
+eq(parseAssoconnectEmail({ subject: 'SAMEDI', text: 'Adresse email liée maxime\\_dominique@msn.com Nom A\\_B Montant 20,00 € Prestation(s) ORCHESTRE + x Montant total 20,00 € Transaction #12345' }).email, 'maxime_dominique@msn.com', 'backslash retiré');
 eq(parseAssoconnectEmail({ subject: 'x', text: 'bonjour' }).ok, false, 'garbage rejected');
 process.exit(bad ? 1 : 0);

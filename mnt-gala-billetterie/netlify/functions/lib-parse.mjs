@@ -1,7 +1,9 @@
 // Analyse d'un e-mail « Nouvelle inscription sur … » envoyé par Assoconnect.
 // Fonction pure (aucune dépendance) : testable sans Firebase.
 
-const flat = (s) => String(s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+// Le texte brut de Gmail échappe parfois les caractères (« maxime\_dominique ») : on retire ces « \ ».
+const unescape = (s) => String(s || '').replace(/\\([_*\[\]()#.!-])/g, '$1');
+const flat = (s) => unescape(s).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
 const money = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 
 export function parseAssoconnectEmail({ subject = '', text = '' }) {
