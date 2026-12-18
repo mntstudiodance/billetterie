@@ -16,6 +16,7 @@ import SeatPlan from '../components/SeatPlan';
 import Legend from '../components/Legend';
 import { generateTicketsPdf } from '../utils/ticketPdf';
 import { emailTickets, isEmailDeliveryConfigured } from '../utils/emailTickets';
+import { seatsMapFromStatus } from '../utils/seatStatus';
 import { bookingDocId, cleanTransactionId, eventLabel, bookingLines, normCat } from '../utils/events';
 
 const ERROR_MESSAGES = {
@@ -53,17 +54,46 @@ export default function ClientFlow({ eventId }) {
     });
   }, [eventId]);
 
-  // Écoute en direct les sièges de cette date pendant la sélection
+  // Écoute en direct l'état des places pendant la sélection. On lit ~10 petits résumés
+  // (un par bloc) au lieu des ~850 places. Si les résumés n'existent pas encore (ou ne sont
+  // pas lisibles), repli automatique sur la lecture des places, comme avant.
+  const [statusDocs, setStatusDocs] = useState(null);
   useEffect(() => {
     if (step !== 'selecting') return undefined;
-    const seatsQuery = query(collection(db, 'seats'), where('eventId', '==', eventId));
-    const unsub = onSnapshot(seatsQuery, (snap) => {
-      const map = new Map();
-      snap.forEach((d) => map.set(d.id, d.data()));
-      setSeatsById(map);
-    });
-    return () => unsub();
+    let unsubSeats = null;
+    function fallbackToSeats() {
+      if (unsubSeats) return;
+      const seatsQuery = query(collection(db, 'seats'), where('eventId', '==', eventId));
+      unsubSeats = onSnapshot(seatsQuery, (snap) => {
+        const map = new Map();
+        snap.forEach((d) => map.set(d.id, d.data()));
+        setSeatsById(map);
+      });
+    }
+    const statusQuery = query(collection(db, 'seatStatus'), where('eventId', '==', eventId));
+    const unsub = onSnapshot(
+      statusQuery,
+      (snap) => {
+        if (snap.empty) { fallbackToSeats(); return; }
+        setStatusDocs(snap.docs.map((d) => d.data()));
+      },
+      (err) => { console.error(err); fallbackToSeats(); }
+    );
+    return () => { unsub(); if (unsubSeats) unsubSeats(); };
   }, [step, eventId]);
+
+  useEffect(() => {
+    if (statusDocs && config) setSeatsById(seatsMapFromStatus(eventId, config, statusDocs));
+  }, [statusDocs, config, eventId]);
+
+  // Demande à la fonction Netlify de recopier l'état réel de ces places dans les résumés
+  function refreshStatus(ids) {
+    fetch('/.netlify/functions/seat-status-refresh', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ eventId, seatIds: ids }),
+    }).catch((e) => console.error('résumé non mis à jour', e));
+  }
 
   const lines = useMemo(() => bookingLines(booking), [booking]);
   const totalSeats = lines.reduce((n, l) => n + Number(l.count || 0), 0);
@@ -201,10 +231,16 @@ export default function ClientFlow({ eventId }) {
       });
 
       const seats = [...selectedIds].map((id) => ({ seatId: id, ...seatsById.get(id) }));
+      refreshStatus([...selectedIds]);
       setTicketSeats(seats);
       setStep('success');
     } catch (err) {
       console.error(err);
+      if (err.message === 'SEAT_TAKEN') {
+        // met à jour le plan de tous les clients si le résumé était en retard, et libère la sélection
+        refreshStatus([...selectedIds]);
+        setSelectedIds(new Set());
+      }
       const msg = ERROR_MESSAGES[err.message] || 'Une erreur est survenue, merci de réessayer.';
       setError(err.detail ? `${msg} (${err.detail})` : msg);
     }

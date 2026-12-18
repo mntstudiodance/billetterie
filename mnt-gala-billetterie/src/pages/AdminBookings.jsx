@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   collection,
   deleteDoc,
+  getDocs,
   doc,
   getDoc,
   onSnapshot,
@@ -15,6 +16,8 @@ import {
 import { db } from '../firebase';
 import { EVENTS, bookingDocId, eventLabel } from '../utils/events';
 import { generateTicketsPdf } from '../utils/ticketPdf';
+import { refreshSeatStatus } from '../utils/seatStatus';
+import { bookingsToCsv, downloadCsv } from '../utils/exportCsv';
 
 export default function AdminBookings() {
   const [eventId, setEventId] = useState(EVENTS[0].id);
@@ -105,6 +108,26 @@ export default function AdminBookings() {
     setSaving(false);
   }
 
+  // Exporte TOUTES les transactions (les deux dates) dans un fichier ouvrable avec Excel
+  async function handleExport() {
+    setMessage('');
+    try {
+      const [snap, ...cfgs] = await Promise.all([
+        getDocs(collection(db, 'bookings')),
+        ...EVENTS.map((e) => getDoc(doc(db, 'venueConfig', e.id))),
+      ]);
+      const configsByEvent = {};
+      EVENTS.forEach((e, i) => { configsByEvent[e.id] = cfgs[i].exists() ? cfgs[i].data() : null; });
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (a.eventId || '').localeCompare(b.eventId || '') || (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
+      downloadCsv(`transactions-gala-${new Date().toISOString().slice(0, 10)}.csv`, bookingsToCsv(list, configsByEvent));
+      setMessage(`${list.length} transaction(s) exportée(s) — le fichier s'ouvre directement dans Excel.`);
+    } catch (err) {
+      console.error(err);
+      setMessage(`Export impossible : ${err.message}`);
+    }
+  }
+
   // Libère les places déjà attribuées à une transaction validée (les remet
   // "available") et repasse la transaction en attente, pour que la personne
   // puisse resélectionner ses places depuis zéro sur le même lien.
@@ -121,6 +144,7 @@ export default function AdminBookings() {
       });
     }
     await batch.commit();
+    refreshSeatStatus(db, booking.eventId || eventId, booking.seatIds).catch((e) => console.error('résumé non mis à jour', e));
   }
 
   // Régénère le PDF d'une transaction (billets perdus) à partir des sièges en base
@@ -262,7 +286,10 @@ export default function AdminBookings() {
       <div className="card" style={{ maxWidth: 'none', marginTop: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
           <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Transactions ({bookings.length})</h2>
-          <input placeholder="Filtrer par numéro…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 220 }} />
+          <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+            <input placeholder="Filtrer par numéro…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 220 }} />
+            <button className="btn btn-small" type="button" onClick={handleExport}>Exporter pour Excel</button>
+          </div>
         </div>
         <table>
           <thead>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { syncSeatStatus } from '../utils/seatStatus';
 import { collection, doc, getDoc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import SeatPlan from '../components/SeatPlan';
@@ -167,7 +168,8 @@ export default function AdminVenue() {
       const toCreate = wanted.filter((seat) => !existingIds.has(seat.seatId));
 
       if (toCreate.length === 0) {
-        setMessage('Aucune nouvelle place à créer — le plan est déjà à jour.');
+        await syncSeatStatus(db, eventId, config);
+        setMessage('Aucune nouvelle place à créer — le plan est déjà à jour (plan client resynchronisé).');
         setGenerating(false);
         return;
       }
@@ -190,6 +192,7 @@ export default function AdminVenue() {
         }
         await batch.commit();
       }
+      await syncSeatStatus(db, eventId, config);
       setMessage(`${toCreate.length} nouvelle(s) place(s) créée(s) dans la base pour "${eventLabelOf(eventId)}".`);
     } catch (err) {
       console.error(err);

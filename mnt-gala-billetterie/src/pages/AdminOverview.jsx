@@ -34,7 +34,8 @@ export default function AdminOverview() {
   const bySection = (config?.sections || []).map((section) => {
     const sectionSeats = seats.filter((s) => s.sectionId === section.id);
     const sold = sectionSeats.filter((s) => s.status === 'sold').length;
-    return { section, total: sectionSeats.length, sold };
+    const blocked = sectionSeats.filter((s) => s.status === 'blocked').length;
+    return { section, total: sectionSeats.length, sold, blocked, left: sectionSeats.length - sold - blocked };
   });
 
   return (
@@ -72,12 +73,14 @@ export default function AdminOverview() {
             <tr>
               <th>Catégorie</th>
               <th>Vendues</th>
+              <th>Bloquées</th>
+              <th>Restantes</th>
               <th>Total</th>
               <th>Remplissage</th>
             </tr>
           </thead>
           <tbody>
-            {bySection.map(({ section, total, sold }) => (
+            {bySection.map(({ section, total, sold, blocked, left }) => (
               <tr key={section.id}>
                 <td>
                   <span
@@ -93,13 +96,15 @@ export default function AdminOverview() {
                   {section.name}
                 </td>
                 <td>{sold}</td>
+                <td>{blocked}</td>
+                <td><strong>{left}</strong></td>
                 <td>{total}</td>
                 <td>{total ? Math.round((sold / total) * 100) : 0}%</td>
               </tr>
             ))}
             {bySection.length === 0 && (
               <tr>
-                <td colSpan={4} style={{ color: 'var(--cream-dim)' }}>
+                <td colSpan={6} style={{ color: 'var(--cream-dim)' }}>
                   Aucune catégorie configurée pour cette date.
                 </td>
               </tr>

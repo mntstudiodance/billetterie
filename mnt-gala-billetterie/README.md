@@ -222,3 +222,15 @@ La catégorie est le texte avant « + » dans « Prestation(s) » (ORCHESTRE, BA
 
 ### Sécurité : numéro de transaction + e-mail
 Le client doit saisir son numéro **et** l'e-mail utilisé pour l'achat (Assoconnect : « Adresse email liée »). La vérification se fait côté serveur (`netlify/functions/verify-booking.mjs`) ; l'e-mail et les noms des billets sont stockés dans la collection `bookingPrivate`, fermée au navigateur. **Republie `firestore.rules`** dans la console Firebase après cette mise à jour. Les transactions ajoutées à la main sans e-mail restent accessibles avec le seul numéro. Au moment de nommer les billets, le client choisit dans une liste les noms de l'e-mail.
+
+## Plan client allégé (résumés par bloc) — à faire après la mise à jour
+Pour ne pas épuiser le quota gratuit de Firestore, le client ne lit plus les ~850 places mais ~10 résumés (`seatStatus/{date}__{bloc}`).
+La collection `seats` reste la référence (la validation d'une vente relit toujours la place).
+1. Déposer le nouveau code sur GitHub (dossier `netlify` compris : nouvelle fonction `seat-status-refresh`).
+2. **Republier `firestore.rules`** dans la console Firebase.
+3. Admin → onglet **Places** → bouton **Resynchroniser le plan client**, pour chaque date. Tant que ce n'est pas fait, le client utilise l'ancienne méthode (aucune coupure).
+4. Les blocages / déblocages, libérations de transactions et « Générer les places » mettent les résumés à jour tout seuls ; les ventes via la fonction Netlify. En cas d'écart : bouton de resynchronisation.
+
+## Exports et statistiques
+- Onglet **Transactions** → *Exporter pour Excel* : toutes les transactions des deux dates (fichier .csv, s'ouvre directement dans Excel).
+- Onglet **Vue d'ensemble** → colonnes *Bloquées* et *Restantes* (Vendues + Bloquées + Restantes = Total).

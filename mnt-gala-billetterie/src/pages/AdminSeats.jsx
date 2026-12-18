@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import SeatPlan from '../components/SeatPlan';
 import { formatSeatLabel } from '../utils/seatMap';
 import { EVENTS } from '../utils/events';
+import { refreshSeatStatus, syncSeatStatus } from '../utils/seatStatus';
 
 export default function AdminSeats() {
   const [eventId, setEventId] = useState(EVENTS[0].id);
@@ -12,6 +13,7 @@ export default function AdminSeats() {
   const [message, setMessage] = useState('');
   const [publishedAt, setPublishedAt] = useState(null);
   const [publishing, setPublishing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     setMessage('');
@@ -70,6 +72,7 @@ export default function AdminSeats() {
     if (status === 'blocked') {
       if (!confirm('Débloquer cette place et la remettre disponible à la vente ?')) return;
       await updateDoc(seatRef, { status: 'available', blockedNote: null });
+      refreshSeatStatus(db, eventId, [seatId]).catch((e) => console.error('résumé non mis à jour', e));
       return;
     }
 
@@ -80,6 +83,22 @@ export default function AdminSeats() {
     );
     if (note === null) return; // annulé
     await updateDoc(seatRef, { status: 'blocked', blockedNote: note.trim() || null, transactionId: null });
+    refreshSeatStatus(db, eventId, [seatId]).catch((e) => console.error('résumé non mis à jour', e));
+  }
+
+  // Reconstruit les résumés d'état lus par les clients (à utiliser après la mise à jour, ou en cas d'écart)
+  async function handleSync() {
+    setSyncing(true);
+    setMessage('');
+    try {
+      const seatDocs = [...seatsById.entries()].map(([id, s]) => ({ id, ...s }));
+      const n = await syncSeatStatus(db, eventId, config, seatDocs);
+      setMessage(`Plan client resynchronisé : ${n} bloc(s), ${seatDocs.filter((s) => s.status !== 'available').length} place(s) indisponible(s).`);
+    } catch (err) {
+      console.error(err);
+      setMessage(`Resynchronisation impossible : ${err.message}`);
+    }
+    setSyncing(false);
   }
 
   const blockedSeats = [...seatsById.entries()]
@@ -121,6 +140,15 @@ export default function AdminSeats() {
           {publishedAt
             ? `dernière publication le ${publishedAt.toLocaleDateString('fr-FR')} à ${publishedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
             : 'pas encore publié'}
+        </span>
+      </div>
+
+      <div className="card" style={{ maxWidth: 'none', marginBottom: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="btn btn-small" onClick={handleSync} disabled={syncing || seatsById.size === 0}>
+          {syncing ? 'Synchronisation…' : 'Resynchroniser le plan client'}
+        </button>
+        <span style={{ color: 'var(--cream-dim)', fontSize: '0.88rem' }}>
+          À cliquer une fois après la mise à jour de l'appli, puis seulement en cas d'écart entre ce plan et celui des clients.
         </span>
       </div>
 
