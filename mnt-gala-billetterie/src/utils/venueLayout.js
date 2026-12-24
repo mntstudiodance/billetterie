@@ -16,6 +16,11 @@ const MARGIN = 70;
 const TOP = 230; // début des blocs sous la scène
 const CURVE = 4e-5; // légère courbure des rangées
 
+// Scène en bas du plan (comme sur le plan du théâtre) : le plan calculé « scène en haut »
+// est tourné de 180° (haut ↔ bas, gauche ↔ droite). Aucune donnée n'est modifiée : seuls
+// les points de dessin changent ; la rangée A se retrouve donc en bas, près de la scène.
+export const STAGE_AT_BOTTOM = true;
+
 // Alignement d'un bloc quand ses rangées n'ont pas toutes le même nombre de places :
 // les blocs de gauche sont calés à droite (côté bloc central), ceux de droite à
 // gauche, le bloc central est centré. Ordre de priorité :
@@ -113,8 +118,17 @@ export function layoutVenue(eventId, config) {
     });
   }
 
+  let outCurve = curve;
+  if (STAGE_AT_BOTTOM) {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    for (const s of seats) { s.x = r1(width - s.x); s.y = r1(height - s.y); }
+    for (const b of blocks) { b.x = width - (b.x + b.w); b.y = height - (b.y + b.h); }
+    for (const r of rowLabels) { r.x = width - r.x; r.y = height - r.y; }
+    outCurve = (px) => -curve(px);
+  }
+
   return {
-    width, height, cx, curve, seats, blocks, rowLabels,
+    width, height, cx, curve: outCurve, seats, blocks, rowLabels, flipped: STAGE_AT_BOTTOM,
     stage: { cx, hw: Math.min(width * 0.42, 640), top: 36, front: 150 },
   };
 }
