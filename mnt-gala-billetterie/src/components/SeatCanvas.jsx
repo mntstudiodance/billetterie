@@ -141,7 +141,7 @@ const SeatCanvas = forwardRef(function SeatCanvas(
     x.scale(k, k);
     x.fillStyle = 'rgba(212,175,55,0.55)';
     const st = layout.stage;
-    x.fillRect(st.cx - st.hw, st.top, st.hw * 2, st.front - st.top);
+    x.fillRect(st.cx - st.hw, layout.flipped ? layout.height - st.front : st.top, st.hw * 2, st.front - st.top);
     for (const s of seats) {
       x.fillStyle = s.v === 'available' ? s.color : s.v === 'blocked' ? '#6d5a90' : s.v === 'dimmed' ? '#2c3040' : '#3a3f4e';
       x.fillRect(s.x - 8, s.y - 8, 16, 16);
@@ -165,8 +165,10 @@ const SeatCanvas = forwardRef(function SeatCanvas(
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
 
-    // scène
+    // scène (dessinée « en haut » puis retournée verticalement si elle est en bas du plan)
     const st = L.stage;
+    ctx.save();
+    if (L.flipped) ctx.transform(1, 0, 0, -1, 0, L.height);
     const halo = ctx.createRadialGradient(st.cx, st.front, 10, st.cx, st.front + 80, st.hw * 1.2);
     halo.addColorStop(0, 'rgba(212,175,55,0.22)'); halo.addColorStop(1, 'rgba(212,175,55,0)');
     ctx.fillStyle = halo; ctx.fillRect(0, st.top - 40, L.width, 700);
@@ -184,10 +186,14 @@ const SeatCanvas = forwardRef(function SeatCanvas(
     ctx.beginPath(); ctx.moveTo(st.cx - st.hw + 20, st.front + 12);
     ctx.quadraticCurveTo(st.cx, st.front + 46, st.cx + st.hw - 20, st.front + 12); ctx.stroke();
     ctx.shadowBlur = 0;
+    ctx.restore();
     ctx.fillStyle = CHAMPAGNE; ctx.font = '600 34px "Playfair Display", Georgia, serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if ('letterSpacing' in ctx) ctx.letterSpacing = '14px';
-    ctx.fillText('SCÈNE', st.cx + 7, (st.top + st.front) / 2 - 6);
+    {
+      const ty0 = (st.top + st.front) / 2 - 6;
+      ctx.fillText('SCÈNE', st.cx + 7, L.flipped ? L.height - ty0 : ty0);
+    }
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
     // blocs : fond à bords haut/bas légèrement incurvés + titre en pastille
