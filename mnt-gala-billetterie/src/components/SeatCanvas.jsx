@@ -216,7 +216,9 @@ const SeatCanvas = forwardRef(function SeatCanvas(
     ctx.font = '600 16px Inter, system-ui, sans-serif';
     if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
     for (const b of L.blocks) {
-      const lx = b.x + b.w / 2, ly = b.y + 22 + L.curve(lx);
+      const lx = b.x + b.w / 2;
+      // la bande réservée au titre est du côté scène : en haut du bloc, ou en bas quand la scène est en bas
+      const ly = (L.flipped ? b.y + b.h - 22 : b.y + 22) + L.curve(lx);
       const txt = b.name.toUpperCase();
       const tw = Math.min(b.w - 8, ctx.measureText(txt).width + 24);
       ctx.fillStyle = 'rgba(10,13,20,0.9)';
