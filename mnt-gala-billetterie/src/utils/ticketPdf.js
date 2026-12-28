@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import QRCode from 'qrcode';
 import { ticketReference } from './seatMap';
 import { LOGO_DATA_URL, LOGO_ASPECT_RATIO } from '../assets/logo';
+import { AFFICHE_URLS, AFFICHE_RATIO } from '../assets/affiches';
 import { THEATRE_LOGO_URL, THEATRE_LOGO_RATIO, GPS_LOGO_URL, GPS_LOGO_RATIO } from '../assets/partnerLogos';
 
 // ---------------------------------------------------------------------------
@@ -185,6 +186,20 @@ async function buildTicketsDoc({ event, seats, transactionId }) {
     doc.setFillColor(...CREAM);
     doc.roundedRect(gpsX - 1.5, partnerY - 1.5, gpsW + 3, partnerLogoH + 3, 1.5, 1.5, 'F');
     doc.addImage(GPS_LOGO_URL, 'PNG', gpsX, partnerY, gpsW, partnerLogoH);
+
+    // Vignette de l'affiche du spectacle (samedi ou dimanche), en bas à droite du corps du billet,
+    // alignée sur la hauteur des logos partenaires, au format d'origine de l'affiche.
+    const afficheUrl = AFFICHE_URLS[String(seat.seatId).split('__')[0]];
+    if (afficheUrl) {
+      const ah = 18.5;
+      const aw = ah * AFFICHE_RATIO;
+      const ax = CUT_X - 2 * x0 + 2 + x0 - aw; // bord droit aligné sur le cadre du bloc siège
+      const ay = partnerY - 1.5;
+      doc.addImage(afficheUrl, 'JPEG', ax, ay, aw, ah);
+      doc.setDrawColor(...GOLD);
+      doc.setLineWidth(0.3);
+      doc.rect(ax, ay, aw, ah, 'S');
+    }
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
