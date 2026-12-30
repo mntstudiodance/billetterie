@@ -15,7 +15,7 @@ import { db } from '../firebase';
 import SeatPlan from '../components/SeatPlan';
 import Legend from '../components/Legend';
 import { generateTicketsPdf } from '../utils/ticketPdf';
-import { emailTickets, isEmailDeliveryConfigured } from '../utils/emailTickets';
+import { emailTickets } from '../utils/emailTickets';
 import { seatsMapFromStatus } from '../utils/seatStatus';
 import { bookingDocId, cleanTransactionId, eventLabel, bookingLines, normCat } from '../utils/events';
 
@@ -43,7 +43,7 @@ export default function ClientFlow({ eventId }) {
   const [email, setEmail] = useState('');
   const [buyerNames, setBuyerNames] = useState([]); // noms indiqués dans l'e-mail Assoconnect
   const [holders, setHolders] = useState({}); // seatId -> nom et prénom du titulaire du billet
-  const [emailAddress, setEmailAddress] = useState('');
+  const [freshlyBooked, setFreshlyBooked] = useState(false); // achat tout juste validé : envoi auto au 1er téléchargement
   const [emailStatus, setEmailStatus] = useState('idle'); // idle | sending | sent | error
   const [emailErrorMsg, setEmailErrorMsg] = useState('');
 
@@ -233,6 +233,7 @@ export default function ClientFlow({ eventId }) {
       const seats = [...selectedIds].map((id) => ({ seatId: id, ...seatsById.get(id) }));
       refreshStatus([...selectedIds]);
       setTicketSeats(seats);
+      setFreshlyBooked(true);
       setStep('success');
     } catch (err) {
       console.error(err);
@@ -274,38 +275,24 @@ export default function ClientFlow({ eventId }) {
     }
   }
 
-  async function handleDownload() {
-    if (!allNamed) return;
-    await persistHolders();
-    await generateTicketsPdf({
-      event: {
-        eventName: config?.eventName,
-        eventDates: eventLabel(eventId),
-        venueName: config?.venueName,
-        showTime: config?.showTime,
-        doorsOpen: config?.doorsOpen,
-      },
-      seats: namedSeats,
-      transactionId,
-    });
-  }
+  const eventInfo = () => ({
+    eventName: config?.eventName,
+    eventDates: eventLabel(eventId),
+    venueName: config?.venueName,
+    showTime: config?.showTime,
+    doorsOpen: config?.doorsOpen,
+  });
 
-  async function handleEmailSend(e) {
-    e.preventDefault();
-    if (!emailAddress.trim() || !allNamed) return;
-    await persistHolders();
+  // Envoi à l'adresse d'achat (le serveur vérifie numéro + e-mail et n'écrit qu'à cette adresse)
+  async function sendByEmail() {
     setEmailStatus('sending');
     setEmailErrorMsg('');
     try {
       await emailTickets({
-        toEmail: emailAddress.trim(),
-        event: {
-          eventName: config?.eventName,
-          eventDates: eventLabel(eventId),
-          venueName: config?.venueName,
-        showTime: config?.showTime,
-        doorsOpen: config?.doorsOpen,
-        },
+        eventId,
+        transactionNumber: transactionId,
+        email,
+        event: eventInfo(),
         seats: namedSeats,
         transactionId,
       });
@@ -314,11 +301,28 @@ export default function ClientFlow({ eventId }) {
       console.error(err);
       setEmailStatus('error');
       setEmailErrorMsg(
-        err.message === 'EMAIL_NOT_CONFIGURED'
-          ? "L'envoi par email n'est pas configuré pour ce site."
-          : "L'envoi a échoué, merci de réessayer ou de télécharger le PDF directement."
+        err.message === 'LIMIT'
+          ? "Le nombre maximal d'envois par e-mail est atteint pour cette réservation. Téléchargez vos billets en PDF."
+          : "L'envoi par e-mail a échoué. Vous pouvez réessayer ou télécharger vos billets en PDF."
       );
     }
+  }
+
+  async function handleDownload() {
+    if (!allNamed) return;
+    await persistHolders();
+    await generateTicketsPdf({ event: eventInfo(), seats: namedSeats, transactionId });
+    // Achat tout juste validé : les billets partent aussi par e-mail, automatiquement
+    if (freshlyBooked && email && emailStatus === 'idle') {
+      setFreshlyBooked(false);
+      await sendByEmail();
+    }
+  }
+
+  async function handleEmailClick() {
+    if (!allNamed) return;
+    await persistHolders();
+    await sendByEmail();
   }
 
   return (
@@ -468,31 +472,25 @@ export default function ClientFlow({ eventId }) {
             </p>
           )}
 
-          {isEmailDeliveryConfigured() && (
-            <div style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid #3a2c30' }}>
-              <p style={{ color: 'var(--cream-dim)', fontSize: '0.88rem', marginTop: 0 }}>
-                Vous pouvez aussi recevoir vos billets par email :
-              </p>
-              {emailStatus === 'sent' ? (
-                <p className="success-box">Billets envoyés à {emailAddress} ✓</p>
-              ) : (
-                <form onSubmit={handleEmailSend} style={{ display: 'flex', gap: '0.5rem' }}>
-                  <input
-                    type="email"
-                    required
-                    value={emailAddress}
-                    onChange={(e) => setEmailAddress(e.target.value)}
-                    placeholder="votre@email.com"
-                    style={{ flex: 1 }}
-                  />
-                  <button className="btn btn-small" type="submit" disabled={emailStatus === 'sending' || !allNamed}>
-                    {emailStatus === 'sending' ? 'Envoi…' : 'Envoyer'}
+          <div style={{ marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid #3a2c30' }}>
+            {emailStatus === 'sent' ? (
+              <p className="success-box">Un e-mail avec vos billets a été envoyé à {email} ✓</p>
+            ) : (
+              <>
+                <p style={{ color: 'var(--cream-dim)', fontSize: '0.88rem', marginTop: 0 }}>
+                  {freshlyBooked && email
+                    ? `Vos billets seront aussi envoyés par e-mail à ${email} dès que vous les téléchargez.`
+                    : 'Vous pouvez aussi recevoir vos billets par e-mail, à l’adresse de votre achat.'}
+                </p>
+                {email && (
+                  <button className="btn btn-small" onClick={handleEmailClick} disabled={emailStatus === 'sending' || !allNamed}>
+                    {emailStatus === 'sending' ? 'Envoi…' : emailStatus === 'error' ? 'Renvoyer par e-mail' : 'Recevoir par e-mail'}
                   </button>
-                </form>
-              )}
-              {emailStatus === 'error' && <div className="error-box">{emailErrorMsg}</div>}
-            </div>
-          )}
+                )}
+              </>
+            )}
+            {emailStatus === 'error' && <div className="error-box">{emailErrorMsg}</div>}
+          </div>
         </div>
       )}
     </div>
