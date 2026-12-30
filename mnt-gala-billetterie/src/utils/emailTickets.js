@@ -1,37 +1,20 @@
-import emailjs from '@emailjs/browser';
+// Envoi des billets par e-mail : le navigateur génère le PDF et le confie à la fonction
+// Netlify « send-tickets », qui vérifie la transaction + l'e-mail d'achat puis envoie le
+// message via Brevo. L'e-mail part toujours à l'adresse de l'achat, jamais ailleurs.
 import { getTicketsPdfDataUri } from './ticketPdf';
 
-const SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-const TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
-const PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
-
-export function isEmailDeliveryConfigured() {
-  return Boolean(SERVICE_ID && TEMPLATE_ID && PUBLIC_KEY);
-}
-
-// event: { eventName, eventDates, venueName }
-// seats: [{ seatId, sectionName, row, number }]
-export async function emailTickets({ toEmail, event, seats, transactionId }) {
-  if (!isEmailDeliveryConfigured()) {
-    throw new Error('EMAIL_NOT_CONFIGURED');
-  }
-
-  const pdfDataUri = await getTicketsPdfDataUri({ event, seats, transactionId });
-  const seatsSummary = seats.map((s) => `${s.row}${s.number}`).join(', ');
-
-  await emailjs.send(
-    SERVICE_ID,
-    TEMPLATE_ID,
-    {
-      to_email: toEmail,
-      event_name: event.eventName || 'Gala MNT Studio Dance',
-      event_dates: event.eventDates || '',
-      venue_name: event.venueName || '',
-      transaction_id: transactionId,
-      seats_summary: seatsSummary,
-      seats_count: seats.length,
-      pdf_attachment: pdfDataUri,
-    },
-    { publicKey: PUBLIC_KEY }
-  );
+// event: { eventName, eventDates, venueName, showTime, doorsOpen }
+// seats: [{ seatId, sectionName, row, number, holder }]
+export async function emailTickets({ eventId, transactionNumber, email, event, seats, transactionId }) {
+  const uri = await getTicketsPdfDataUri({ event, seats, transactionId });
+  const pdfBase64 = uri.split('base64,').pop();
+  const res = await fetch('/.netlify/functions/send-tickets', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ eventId, transactionNumber, email, pdfBase64 }),
+  });
+  let out = {};
+  try { out = await res.json(); } catch (e) { /* réponse illisible */ }
+  if (!res.ok || !out.ok) throw new Error(out.error || 'EMAIL_FAILED');
+  return out;
 }
