@@ -20,12 +20,15 @@ export function bookingDocId(eventId, transactionId) {
 // Compare deux noms de catégorie sans tenir compte de la casse ni des accents
 // (« ORCHESTRE » côté Assoconnect = « Orchestre » côté plan).
 export function normCat(s) {
-  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  // retire les « \ » d'échappement et tout ce qui suit un « | » (« BALCON \| Place numérotée… » = « BALCON »)
+  return String(s || '').replace(/\\/g, '').split('|')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 }
 
 // Une transaction peut mêler plusieurs catégories :
 // lines = [{ category, count }]. Repli sur category/seatCount (anciennes données).
 export function bookingLines(b) {
-  if (b && Array.isArray(b.lines) && b.lines.length) return b.lines;
-  return b ? [{ category: b.category, count: b.seatCount }] : [];
+  // nettoie « BALCON \| Place numérotée… » (anciennes données mal analysées) en « BALCON »
+  const clean = (l) => ({ ...l, category: String(l.category || '').replace(/\\/g, '').split('|')[0].trim() });
+  if (b && Array.isArray(b.lines) && b.lines.length) return b.lines.map(clean);
+  return b ? [clean({ category: b.category, count: b.seatCount })] : [];
 }
