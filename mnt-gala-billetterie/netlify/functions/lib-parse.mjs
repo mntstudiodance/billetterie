@@ -2,7 +2,7 @@
 // Fonction pure (aucune dépendance) : testable sans Firebase.
 
 // Le texte brut de Gmail échappe parfois les caractères (« maxime\_dominique ») : on retire ces « \ ».
-const unescape = (s) => String(s || '').replace(/\\([_*\[\]()#.!-])/g, '$1');
+const unescape = (s) => String(s || '').replace(/\\([_*\[\]()#.!|-])/g, '$1');
 const flat = (s) => unescape(s).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
 const money = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 
